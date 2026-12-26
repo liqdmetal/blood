@@ -993,3 +993,35 @@ test "nested deterministic forks each restore the forking job's active span" {
     assert recs[4].kind is .SpanBegin && recs[4].msg == "c1_after" && recs[4].parent_id == .Some(c1ctx.span_id)
     assert recs[7].kind is .SpanBegin && recs[7].msg == "outer_after" && recs[7].parent_id == .Some(octx.span_id)
 }
+
+test "zero capacity counts a dropped event without owning the payload" {
+    let zero = Ring.Buffer.new(0)
+    defer zero.close()
+    provide { std.sys.Clock.Fixed, std.Log.Null, Ring(zero) } {
+        let before = std.perf.heap_allocs()
+        std.Log.log(.Info, "a.long.target.for.the.zero.capacity.ring", "a message that exceeds inline storage", [
+            .Str("key", "a long value that exceeds inline storage"),
+        ])
+        let used = std.perf.heap_allocs() - before
+        assert used == 0u64
+    }
+    assert zero.len() == 0 && zero.dropped() == 1
+}
+
+test "zero capacity still forwards spans with context and counts only enabled records" {
+    let downstream = Ring.Buffer.new(8)
+    defer downstream.close()
+    let zero = Ring.Buffer.with_min_level(0, .Info)
+    defer zero.close()
+    provide { std.sys.Clock.Fixed, std.Log.Null, Ring(downstream), Ring(zero) } {
+        let span = std.Log.span_at(.Warn, "worker", .None, "task", [.Uint("id", 7)])
+        std.Log.debug("downstream only", [])
+        std.Log.info("shared", [.Str("key", "value")])
+        span.end()
+    }
+    let records = downstream.drain()
+    assert zero.dropped() == 3 && zero.len() == 0
+    assert records.len() == 4 && records[0].ctx is .Some
+    assert records[0].ctx == records[1].ctx && records[1].ctx == records[2].ctx
+    assert records[2].ctx == records[3].ctx && records[2].fields.len() == 1
+}
