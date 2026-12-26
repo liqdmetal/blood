@@ -130,3 +130,23 @@ test "parse_rgb rejects adjacent unseparated channels" {
     assert parse_rgb(b"rgb(1.2.3.4)") is .None
     assert parse_rgb(b"rgb(100% 50%, 0%)") == .Some(0xFF8000FFu32)
 }
+
+test "named color ranges cover every spelling and reject near misses" {
+    for i in 0u64..NAMED_NAMES.len() {
+        let name = NAMED_NAMES[i]
+        let initial = (name.byte(0) - 'a').to_u64()
+        assert NAME_START[initial].to_u64() <= i
+        assert i < NAME_START[initial + 1u64].to_u64()
+        let bytes = std.bytes.Bytes.new()
+        for k in 0u64..name.len() {
+            let c = name.byte(k)
+            bytes.push_byte(if k % 2u64 == 0u64 { c - 32u8 } else { c })
+        }
+        assert lookup_named(bytes.view_of()) == .Some((NAMED_RGB[i] << 8) | 0xFF)
+        bytes.set(1u64, 0xffu8)
+        assert lookup_named(bytes.view_of()) == .None
+    }
+    assert lookup_named("") == .None
+    assert lookup_named(" red") == .None
+    assert lookup_named("red ") == .None
+}
