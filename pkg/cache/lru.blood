@@ -324,6 +324,16 @@ priv fn lru_get_hashed<K: Eq + Hash, V: Clone>(mut c: Lru<K, V>, k: K, m32: u64)
     .Some(s[si].val.clone())
 }
 
+/// Insert after a miss, using the hash from the lookup.
+@inline
+priv fn lru_insert_absent<K, V>(mut c: Lru<K, V>, m32: u32, move k: K, move v: V) {
+    if c.slots.len() >= c.max_entries.to_u64() {
+        lru_evict_and_replace<K, V>(mut c, m32, move k, move v)
+    } else {
+        lru_put_grow<K, V>(mut c, m32, move k, move v)
+    }
+}
+
 /// Pre-hashed insert used by [[Lru.put]].
 @inline
 @overflow(wrap)
@@ -336,11 +346,7 @@ priv fn lru_put_hashed<K: Eq + Hash, V>(mut c: Lru<K, V>, move k: K, move v: V, 
         c.updates = c.updates + 1u64
         return .Some(move prev)
     }
-    if c.slots.len() >= c.max_entries.to_u64() {
-        lru_evict_and_replace<K, V>(mut c, m32.to_u32(), move k, move v)
-        return .None
-    }
-    lru_put_grow<K, V>(mut c, m32.to_u32(), move k, move v)
+    lru_insert_absent<K, V>(mut c, m32.to_u32(), move k, move v)
     .None
 }
 
@@ -356,12 +362,7 @@ priv fn lru_put_str_hashed<V>(mut c: Lru<str, V>, key: view str, move v: V, m32:
         c.updates = c.updates + 1u64
         return .Some(move prev)
     }
-    let owned: str = key.to_owned()
-    if c.slots.len() >= c.max_entries.to_u64() {
-        lru_evict_and_replace<str, V>(mut c, m32.to_u32(), move owned, move v)
-        return .None
-    }
-    lru_put_grow<str, V>(mut c, m32.to_u32(), move owned, move v)
+    lru_insert_absent<str, V>(mut c, m32.to_u32(), key.to_owned(), move v)
     .None
 }
 
@@ -563,17 +564,19 @@ pub fn Lru.peek_mru<K: Clone, V: Clone>(c: Lru<K, V>) -> Option<(K, V)> {
 /// Looks up `k`, promoting and returning it on hit; on miss, invokes `make()`, inserts the
 /// resulting value at MRU (evicting if full), and returns a clone. If `make` fails, `c` is
 /// left unchanged (only `misses` increments).
+@overflow(wrap)
 pub fn Lru.get_or_insert_with<K: Eq + Hash, V: Clone>(
     mut c: Lru<K, V>,
     move k: K,
     make: || -> V fails E,
 ) -> V fails E {
-    match c.get(k) {
+    let m32 = mix_hash(std.Hash.hash(k)).to_u32()
+    match lru_get_hashed<K, V>(mut c, k, m32.to_u64()) {
         .Some(v) => move v,
         .None => {
             let created: V = make()?
             let out: V = created.clone()
-            let _ = c.put(move k, move created)
+            lru_insert_absent<K, V>(mut c, m32, move k, move created)
             move out
         },
     }

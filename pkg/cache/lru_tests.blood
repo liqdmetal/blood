@@ -433,3 +433,30 @@ test "Lru works safely across threads inside Shared<Mutex<Lru>>" {
     assert final_len <= 32u64 && final_len > 0u64
     std.sync.Shared.release_mutex<Lru<u64, u64>>(move sh)
 }
+test "get_or_insert_with promotes hits and evicts the LRU on colliding misses" {
+    let c = must_lru<CollideKey, u64>(2u64)
+    let calls = 0u64
+    for id in [1u64, 2u64, 1u64, 3u64] {
+        let value = c.get_or_insert_with(CollideKey { id }, || -> u64 {
+            calls += 1u64
+            id * 10u64
+        })
+        assert value == id * 10u64
+    }
+    assert calls == 3u64
+    assert c.keys_mru() == [CollideKey { id: 3 }, CollideKey { id: 1 }]
+    let stats = c.stats()
+    assert stats.hits == 1u64 && stats.misses == 3u64
+    assert stats.inserts == 3u64 && stats.updates == 0u64 && stats.evicted_capacity == 1u64
+}
+
+priv fn fail_load() -> u64 fails { NotFound } { fail NotFound {} }
+
+test "failed LRU loader counts a miss without evicting a full cache" {
+    let c = must_lru<u64, u64>(1u64)
+    let _ = c.put(1u64, 10u64)
+    assert (try c.get_or_insert_with(2u64, fail_load)).is_err()
+    assert c.peek(1u64) == .Some(10u64) && !c.contains(2u64)
+    let stats = c.stats()
+    assert stats.misses == 1u64 && stats.inserts == 1u64 && stats.evicted_capacity == 0u64
+}
