@@ -547,3 +547,26 @@ test "zero heap allocation budget across arithmetic, rounding, f64, binary, and 
     assert wres == dec("12345678901234567890.12")
     assert wlen == 23u64
 }
+
+test "equal weights use only the result buffer and award ties in order" {
+    let weights = [7u64; 128]
+    let amount = dec("-1.25")
+    let before = std.perf.heap_allocs()
+    let shares = decimal.Decimal.allocate(amount, weights, 2u8)?
+    let used = std.perf.heap_allocs() - before
+    assert used == 1u64
+    assert shares.len() == 128u64
+    for i in 0u64..128u64 {
+        assert shares[i].exact_eq(if i < 125u64 { dec("-0.01") } else { dec("0.00") })
+    }
+}
+
+test "equal splits retain high limbs and reject overflowing weight totals" {
+    let parts = decimal.Decimal.allocate(decimal.Decimal.MAX, [3u64, 3u64], 0u8)?
+    assert parts[0].exact_eq(dec("39614081257132168796771975168"))
+    assert parts[1].exact_eq(dec("39614081257132168796771975167"))
+    assert try {
+        let _ = decimal.Decimal.allocate(decimal.Decimal.ONE, [std.u64.MAX, std.u64.MAX], 0u8)?
+        false
+    } catch { std.Overflow {} => true, decimal.InvalidScale { .. } => false, std.Malformed { .. } => false, decimal.Inexact {} => false }
+}
