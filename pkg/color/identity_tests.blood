@@ -1,0 +1,24 @@
+namespace color
+
+test "identity curves preserve small samples between distant knots and on tangent extensions" {
+    let a = Knot { x: -1.0e20, y: -1.0e20 }
+    let b = Knot { x: 1.0e20, y: 1.0e20 }
+    let c = Knot { x: 2.0e20, y: 2.0e20 }
+    let wide = Curve.new([a, b, c])?
+    let offset = Curve.new([b, c])?
+    assert wide.sample(1.0) == 1.0
+    assert wide.sample(-0.125) == -0.125
+    assert offset.sample(1.0) == 1.0
+    assert offset.sample(std.f32.NAN) == 0.0
+}
+
+test "a single off-diagonal knot keeps a wide curve on the interpolation path" {
+    let knots: Vec<Knot> = Vec.with_capacity(40)
+    for i in 0..40 {
+        let x = i.to_f32()
+        knots.push(Knot { x, y: if i == 20 { 20.5 } else { x } })
+    }
+    let curve = Curve.new(knots.view_of())?
+    assert curve.sample(20.0) == 20.5
+    assert curve.sample(10.5) == 10.5
+}
