@@ -1274,3 +1274,31 @@ test "timeline: core, edit clock, shot window, and time ramp helpers allocate no
     assert budget_shot_window(cuts)
     assert budget_time_ramp(ramp, seconds)
 }
+
+test "first crossing resolves early ticks in long forward and reverse segments" {
+    let span = 1152921504606846976.0f64
+    for rate in [1.0f64, -1.0] {
+        let r = TimeRamp.compile([time_pin(0.0, 0.0, rate), time_pin(span, rate * span, rate)])?
+        for t in [1.0f64, 3.0, 1025.0] {
+            assert (r.first_crossing(rate * t) ?? -1.0) == t
+        }
+    }
+}
+
+test "edit clock resolves early frames on long runs" {
+    let c = EditClock.capture(Fps(60u32), Fps(60u32), 0)?
+    c.play(1152921504606846976u64)?
+    assert c.when(1) == 1.0
+    assert c.when(12345) == 12345.0
+}
+
+test "long nonlinear time ramps recover early crossings in either direction" {
+    let span = 1.0e15f64
+    for rate in [1.0f64, -1.0] {
+        let r = TimeRamp.compile([time_pin(0.0, 0.0, 0.0), time_pin(span, rate * span, rate)])?
+        for t in [0.125f64, 1.0, 12345.625] {
+            let hit = r.first_crossing(r.at(t)) ?? -1.0
+            assert (hit - t).abs() < 1.0e-9
+        }
+    }
+}

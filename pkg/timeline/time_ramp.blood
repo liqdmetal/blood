@@ -137,11 +137,15 @@ pub fn TimeRamp.first_crossing(clock: TimeRamp, source: f64) -> Option<f64> {
         // compile() established monotonicity inside this very segment.
         let lo = a.output
         let hi = b.output
-        for _ in 0..48 {
+        // A fixed iteration count loses early ticks on long segments. Stop
+        // at a hit or when no representable output remains inside the bracket.
+        loop {
             let mid = lo + 0.5 * (hi - lo)
-            if (segment_time(a, b, mid) < source) == rising { lo = mid } else { hi = mid }
+            if mid == lo || mid == hi { return .Some(hi) }
+            let value = segment_time(a, b, mid)
+            if value == source { return .Some(mid) }
+            if (value < source) == rising { lo = mid } else { hi = mid }
         }
-        return .Some(lo + 0.5 * (hi - lo))
     }
     .None
 }
