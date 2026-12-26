@@ -19,7 +19,7 @@ pub struct CurveError { pub kind: CurveIssue, pub index: u64 }
 priv struct Node { priv x: f32, priv y: f32, priv slope: f64 }
 
 /// Compiled monotone piecewise cubic Hermite curve (Fritsch–Butland tangents).
-pub struct Curve { priv nodes: Vec<Node> }
+pub struct Curve { priv nodes: Vec<Node>, priv identity: bool = false }
 
 // One-sided quadratic derivative at either endpoint. Limit it to the monotonicity cone.
 @inline
@@ -36,14 +36,17 @@ pub fn Curve.new(points: [Knot]) -> Curve fails { CurveError } {
     if !std.f32.is_finite(prev_x) || !std.f32.is_finite(points[0].y) {
         fail CurveError { kind: CurveIssue.NonFinite, index: 0 }
     }
+    let identity = prev_x == points[0].y
     for i in 1..n {
         let p = points[i]
         if !std.f32.is_finite(p.x) || !std.f32.is_finite(p.y) {
             fail CurveError { kind: CurveIssue.NonFinite, index: i }
         }
         if p.x <= prev_x { fail CurveError { kind: CurveIssue.Unordered, index: i } }
+        identity = identity && p.x == p.y
         prev_x = p.x
     }
+    if identity { return Curve { nodes: Vec.new(), identity: true } }
     let nodes: Vec<Node> = Vec.with_capacity(n)
     let p0 = points[0]
     let p1 = points[1]
@@ -92,6 +95,8 @@ priv fn extend(p: Node, x: f32) -> f32 {
 @inline(always) @overflow(wrap)
 pub fn Curve.sample(curve: Curve, value: f32) -> f32 {
     let x = finite_f32(value)
+    // Wide intervals can round distinct samples to the same normalized position.
+    if curve.identity { return x + 0.0 }
     let nodes = curve.nodes.view_of()
     let len = nodes.len
     if len < 2 { return 0.0 }
