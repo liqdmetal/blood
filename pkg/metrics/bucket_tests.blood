@@ -109,3 +109,16 @@ test "bucket generators support large valid counts and single-bound outputs" {
     let exp_max_one: Vec<f64> = exponential_buckets(std.f64.MAX, 2.0, 1u64)?
     assert exp_max_one.len() == 1u64 && exp_max_one[0] == std.f64.MAX
 }
+
+test "exponential buckets preserve resolvable steps at large and small scales" {
+    for lo in [100_000_000.0f64, 1e-100, 1e100] {
+        let hi = std.f64.from_bits(lo.to_bits() + 8u64)
+        let bounds = exponential_buckets_range(lo, hi, 5u64)?
+        assert bounds.len() == 5u64
+        for i in 0u64..5u64 {
+            assert bounds[i].to_bits() == lo.to_bits() + 2u64 * i
+        }
+        let adjacent = std.f64.from_bits(lo.to_bits() + 1u64)
+        assert (try exponential_buckets_range(lo, adjacent, 3u64)) == Result<Vec<f64>, Error>.Err(Error.InvalidBuckets)
+    }
+}
