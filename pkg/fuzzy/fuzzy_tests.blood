@@ -3373,3 +3373,22 @@ test "scan_ascii_records handles non-ASCII needles, CRLF, bounds, skip hints, an
     assert hits.len() == 2
     assert hits[0].start == 0
 }
+
+test "escaped spaces in a marked subrange need only the owned result" {
+    let query = "pre !'this\\ is\\ a\\ long\\ literal\\ with\\ spaces'$ post"
+    let .Some(tok) = next_query_token(query, 4u64) else { assert false; return }
+    let before = std.perf.heap_allocs()
+    let .Some(term) = parse_query_token(query, tok, .Exact) else { assert false; return }
+    let allocations = std.perf.heap_allocs() - before
+    assert term.negate && term.kind is .Boundary
+    assert term.text == "this is a long literal with spaces"
+    assert allocations <= 1u64
+}
+
+test "escaped spaces stay inside minimal boundary and whole terms" {
+    let terms = parse_terms("'\\ ' ^\\ $ \\\\ \\ ", .Fuzzy)
+    assert terms.len() == 3u64
+    assert terms[0].kind is .Boundary && terms[0].text == " "
+    assert terms[1].kind is .Whole && terms[1].text == " "
+    assert terms[2].text == "\\  "
+}

@@ -158,20 +158,27 @@ pub fn parse_query_token(query: str, tok: QueryToken, mode: QueryMode) -> Option
     if tok.start >= tok.end || !std.text.is_char_boundary(query, tok.start) || !std.text.is_char_boundary(query, tok.end) {
         return .None
     }
-    if tok.has_escape {
-        // hand: clone until std.text.replace accepts view str
-        let raw: str = query[tok.start..tok.end].clone()
-        let decoded: str = std.text.replace(raw, "\\ ", " ")
-        let .Some(s) = classify_term(decoded, 0u64, decoded.len, exact) else {
-            return .None
+    // Escaped spaces cannot introduce or remove a marker. Strip the markers
+    // first so even a quoted token only needs its final owned text.
+    let .Some(s) = classify_term(query, tok.start, tok.end, exact) else { return .None }
+    if !tok.has_escape {
+        return .Some(Term { kind: s.kind, negate: s.negate, text: query[s.from..s.to].clone() })
+    }
+    let text: str = ""
+    text.reserve(s.to - s.from)
+    let start = s.from
+    let i = start
+    while i + 1u64 < s.to {
+        if query.byte(i) == '\\' && query.byte(i + 1u64) == ' ' {
+            text.push(query[start..i])
+            start = i + 1u64
+            i += 2u64
+        } else {
+            i += 1u64
         }
-        let text: str = if s.from == 0u64 && s.to == decoded.len { move decoded } else { decoded[s.from..s.to].clone() }
-        return .Some(Term { kind: s.kind, negate: s.negate, text: text })
     }
-    let .Some(s) = classify_term(query, tok.start, tok.end, exact) else {
-        return .None
-    }
-    .Some(Term { kind: s.kind, negate: s.negate, text: query[s.from..s.to].clone() })
+    text.push(query[start..s.to])
+    .Some(Term { kind: s.kind, negate: s.negate, text: move text })
 }
 
 /// Every term in `query`: `^a` is a prefix, `a$` a suffix, `^a$` the whole line, `'a` a
