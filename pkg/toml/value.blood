@@ -239,6 +239,8 @@ pub fn resolve_array_index(index: i64, len: u64) -> Option<u64> {
 /// non-negative bracket indices (`arr[0]`). Array indices are interpreted at lookup time, so `01`
 /// remains a valid table key.
 pub fn parse_path_with(path: str, spec: Spec) -> Vec<str> fails { Error } {
+    // Bound the extra scan on paths that need the full parser.
+    if path.len <= 16u64 && is_valid_bare_key(path) { return [path.clone()] }
     let (segs, first_neg) = parse_segments_inner(path, spec)?
     if first_neg is .Some(at) {
         fail err_at(path, at, "negative bracket index requires parse_segments")
