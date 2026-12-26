@@ -547,3 +547,27 @@ test "validation rejects zero stride, small leading dim, undersized buffers, and
         )
     }
 }
+
+test "dnrm2 retains small squared contributions with either order and nonunit stride" {
+    provide { Ref } {
+        let small = 1.0f64 / 134217728.0
+        let x: Vec<f64> = [1.0f64]
+        for _ in 0u64..16u64 {
+            x.push(std.f64.NAN)
+            x.push(small)
+        }
+        let expected = std.f64.from_bits(1.0f64.to_bits() + 2u64)
+        assert Blas.dnrm2(17u64, x.view_of(), 2u64)? == expected
+        x[0] = small
+        x[32] = 1.0
+        assert Blas.dnrm2(17u64, x.view_of(), 2u64)? == expected
+    }
+}
+
+test "dnrm2 detects overflow from a tail of individually tiny squares" {
+    provide { Ref } {
+        let x: Vec<f64> = [std.f64.MAX]
+        for _ in 0u64..16u64 { x.push(std.f64.MAX / 134217728.0) }
+        assert Blas.dnrm2(17u64, x.view_of(), 1u64)?.is_infinite()
+    }
+}

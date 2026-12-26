@@ -143,7 +143,8 @@ pub layer Ref: Blas {
         validate_unary_vec(n, incx, x.len())?
         if n == 0u64 { return 0.0f64 }
         let scale: f64 = 0.0f64
-        let ssq: f64 = 1.0f64
+        let ssq = 0.0f64
+        let residual = 0.0f64
         let has_inf: bool = false
         for i in 0u64..n {
             let v = x[i * incx]
@@ -153,18 +154,25 @@ pub layer Ref: Blas {
             } else if !has_inf {
                 let ax = v.abs()
                 if ax != 0.0f64 {
-                    if scale < ax {
+                    // Carry rounding losses in the same units as the scaled sum.
+                    let term = if scale < ax {
                         let r = scale / ax
-                        ssq = 1.0f64 + ssq * r * r
+                        ssq = ssq * r * r
+                        residual = residual * r * r
                         scale = ax
+                        1.0f64
                     } else {
                         let r = ax / scale
-                        ssq += r * r
+                        r * r
                     }
+                    let next = ssq + term
+                    residual += if ssq >= term { (ssq - next) + term } else { (term - next) + ssq }
+                    ssq = next
                 }
             }
         }
         if has_inf { return std.f64.INFINITY }
+        ssq += residual
         let r = ssq.sqrt()
         let prod = scale * r
         if prod.is_infinite() || (prod == std.f64.MAX && ssq > 1.0f64) {
