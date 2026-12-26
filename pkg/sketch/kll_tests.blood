@@ -577,3 +577,108 @@ test "kll: with_error lower clamp and 65535 upper bound" {
     let r_nan: Result<Kll, Error> = try { Kll.with_error(std.f64.NAN, 1u64)? }
     assert r_nan is Result.Err(Error.InvalidParameter)
 }
+
+test "kll: every partition at capacity remains exact" {
+    for cut in 0u64..9u64 {
+        let a = Kll.new(8u16, 1u64)?
+        let b = Kll.new(8u16, 2u64)?
+        for j in 0u64..8u64 {
+            if j < cut { a.add(j.to_f64())? } else { b.add(j.to_f64())? }
+        }
+        a.merge(b)?
+        assert a.retained_count() == 8u64
+        assert a.normalized_rank_error() == 0.0
+        for j in 0u64..8u64 {
+            assert a.rank(j.to_f64(), .Exclusive)? == j.to_f64() / 8.0
+        }
+        a.add(8.0)?
+        assert a.count() == 9u64
+    }
+}
+
+test "kll: dense bins match scalar ranks with duplicate values and compaction" {
+    let s = Kll.new(32u16, 7u64)?
+    let points: Vec<f64> = Vec.with_capacity<f64>(256u64)
+    for i in 0u64..256u64 { points.push(i.to_f64() - 1.0) }
+    let splits = points.slice(0u64, 256u64)
+    for j in 0u64..4096u64 {
+        s.add((j % 101u64).to_f64())?
+        if j == 15u64 || j == 4095u64 {
+            let view = s.sorted_view()
+            for mode in 0u64..2u64 {
+                let kind: RankKind = if mode == 0u64 { .Inclusive } else { .Exclusive }
+                let cumulative = view.cdf(splits, kind)?
+                let mass = s.pmf(splits, kind)?
+                let from_view = view.pmf(splits, kind)?
+                let prev: f64 = 0.0
+                for i in 0u64..256u64 {
+                    let r = s.rank(splits[i], kind)?
+                    assert cumulative[i] == r
+                    assert mass[i] == r - prev
+                    assert from_view[i] == mass[i]
+                    prev = r
+                }
+                assert mass[256u64] == 1.0 - prev
+            }
+        }
+    }
+}
+
+test "kll: ordered and shuffled batches agree with scalar quantiles" {
+    let s = Kll.new(32u16, 19u64)?
+    let ordered: Vec<f64> = Vec.with_capacity<f64>(1026u64)
+    let mixed: Vec<f64> = Vec.with_capacity<f64>(1026u64)
+    for i in 0u64..1026u64 {
+        ordered.push((i / 2u64).to_f64() / 512.0)
+        mixed.push(((i * 71u64) % 513u64).to_f64() / 512.0)
+    }
+    for i in 0u64..8192u64 {
+        s.add(((i * 17u64) % 151u64).to_f64())?
+        if i == 0u64 || i == 31u64 || i == 8191u64 {
+            let v = s.sorted_view()
+            let a = s.quantiles(ordered.slice(0u64, ordered.len()))?
+            let b = s.quantiles(mixed.slice(0u64, mixed.len()))?
+            for j in 0u64..1026u64 {
+                assert a[j] == v.quantile(ordered[j])?
+                assert b[j] == v.quantile(mixed[j])?
+            }
+        }
+    }
+}
+
+test "kll: endpoint batches, empty inputs and invalid ranks" {
+    let s = Kll.new(8u16, 11u64)?
+    let ends: [f64; 4] = [1.0, 0.0, 0.0, 1.0]
+    let empty: Vec<f64> = []
+    let result = s.quantiles(empty.slice(0u64, 0u64))?
+    assert result.len() == 0u64
+    let bad: [f64; 4] = [0.0, 0.25, std.f64.NAN, 1.0]
+    let no_data: Result<Vec<f64>, Error> = try { s.quantiles(bad)? }
+    assert no_data == Result.Err(Error.EmptySketch)
+    s.add(7.0)?
+    s.add(-3.0)?
+    let values = s.quantiles(ends)?
+    assert values[0u64] == 7.0 && values[1u64] == -3.0
+    assert values[2u64] == -3.0 && values[3u64] == 7.0
+    let nan: Result<Vec<f64>, Error> = try { s.quantiles(bad)? }
+    assert nan == Result.Err(Error.InvalidQuantile)
+    let high: [f64; 3] = [0.25, 0.9, 1.01]
+    let invalid: Result<Vec<f64>, Error> = try { s.quantiles(high)? }
+    assert invalid == Result.Err(Error.InvalidQuantile)
+}
+
+test "kll: sparse requests and a late inversion preserve input order" {
+    let s = Kll.new(64u16, 5u64)?
+    for i in 0u64..64u64 { s.add((63u64 - i).to_f64())? }
+    let few: [f64; 3] = [0.75, 0.25, 0.5]
+    let a = s.quantiles(few)?
+    assert a[0u64] == 47.0 && a[1u64] == 15.0 && a[2u64] == 31.0
+    let ranks: Vec<f64> = []
+    for i in 0u64..65u64 { ranks.push(i.to_f64() / 64.0) }
+    ranks.push(0.125)
+    let b = s.quantiles(ranks.slice(0u64, ranks.len()))?
+    assert b[64u64] == 63.0 && b[65u64] == 7.0
+    let bad: [f64; 2] = [1.0, -0.1]
+    let invalid: Result<Vec<f64>, Error> = try { s.quantiles(bad)? }
+    assert invalid == Result.Err(Error.InvalidQuantile)
+}
