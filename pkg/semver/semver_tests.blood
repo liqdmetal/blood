@@ -528,3 +528,21 @@ test "Comparator and VersionReq parity and format_into boundaries" {
     let s1: [u8; 33] = [0u8; 33]
     assert (try v1.format_into(mut s1)) is .Err(std.Overflow {})
 }
+
+test "prerelease precedence at shared word and identifier boundaries" {
+    let tags: Vec<str> = [
+        "1.2.3-12345678", "1.2.3-12345678.1", "1.2.3-123456789",
+        "1.2.3-12345678a", "1.2.3-a12345671", "1.2.3-a12345679",
+        "1.2.3-nightly.9", "1.2.3-nightly.10",
+        "1.2.3-nightly.20261226.9", "1.2.3-nightly.20261226.10", "1.2.3-nightly.10a",
+        "1.2.3-rc.1", "1.2.3-rc.2", "1.2.3-rc.10", "1.2.3-rc.1a",
+    ]
+    for i in 0u64..tags.len() {
+        let a = parse_ver_ok(tags[i])
+        for j in 0u64..tags.len() {
+            let b = parse_ver_ok(tags[j])
+            let expected: Ordering = if i < j { .Less } else if i > j { .Greater } else { .Equal }
+            assert a.cmp_precedence(b) == expected
+        }
+    }
+}
