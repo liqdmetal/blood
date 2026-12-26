@@ -1168,6 +1168,19 @@ pub fn Rational.div_rem(a: Rational, b: Rational) -> (std.bigint.BigInt, Rationa
 /// Truncated remainder `a - trunc(a / b) * b`.
 /// Allocation-free on the inline 64-bit fast path.
 pub fn Rational.rem(a: Rational, b: Rational) -> Rational fails { std.DivByZero } {
+    if a.repr is .Small { num: an, den: ad } {
+        if b.repr is .Small { num: bn, den: bd } {
+            if bn == 0 { fail std.DivByZero {} }
+            // Express both operands in units of 1/bd without constructing
+            // the quotient, which can exceed i64 even for small operands.
+            if ad > 0u64 && bd > 0u64 && bd % ad == 0u64 {
+                let divisor = std.i64.unsigned_abs(bn)
+                let scaled = u128_mul(std.i64.unsigned_abs(an), bd / ad)
+                let rem = u128_rem_u64(scaled, divisor)
+                return normalize_signed_u64(an < 0, rem, bd)
+            }
+        }
+    }
     a.div(b)?.fract().mul(b)
 }
 

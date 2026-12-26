@@ -511,3 +511,22 @@ test "round_bigint and round_even_bigint BigInt boundary rounding" {
     assert odd_above_neg.round_bigint() == std.bigint.BigInt.from_u64(3u64).neg()
     assert odd_above_neg.round_even_bigint() == std.bigint.BigInt.from_u64(3u64).neg()
 }
+
+test "small remainders avoid allocating an oversized quotient" {
+    let a = rational.Rational.from_i64(std.i64.MAX)
+    let b = rational.Rational.from_ratio(3, 4)?
+    let before = std.perf.heap_allocs()
+    let r = a.rem(b)?
+    let used = std.perf.heap_allocs() - before
+    assert r == rational.Rational.from_ratio(1, 4)?
+    assert used == 0u64
+}
+
+test "remainder handles signed minima, denominator multiples and zero" {
+    let m = rational.Rational.from_i64(std.i64.MIN)
+    assert m.rem(rational.Rational.from_i64(-1))?.is_zero()
+    assert m.rem(rational.Rational.from_ratio(-3, 4)?)? == rational.Rational.from_ratio(-1, 2)?
+    let a = rational.Rational.from_ratio(-5, 6)?
+    assert a.rem(rational.Rational.from_ratio(7, 12)?)? == rational.Rational.from_ratio(-1, 4)?
+    assert try { let _ = a.rem(rational.Rational.zero())?; false } catch { std.DivByZero {} => true }
+}
