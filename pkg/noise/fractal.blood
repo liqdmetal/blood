@@ -47,6 +47,13 @@ priv fn noise_fold(kind: Sum, v: f32) -> (f32, f32) {
     }
 }
 
+// Each basis clamps its input independently per axis. Beyond the lattice
+// the sample stays fixed along that axis, even when other axes still vary.
+@inline(always)
+priv fn octave_derivative(coord: f32, derivative: f32) -> f32 {
+    if noise_coord(coord) == coord { derivative } else { 0.0 }
+}
+
 @overflow(wrap)
 pub fn Noise.fractal2(n: Noise, x: f32, y: f32, spec: Fractal) -> Sample {
     let octaves = noise_min_u32(spec.octaves, 24u32).to_u64()
@@ -61,7 +68,9 @@ pub fn Noise.fractal2(n: Noise, x: f32, y: f32, spec: Fractal) -> Sample {
         let s = match spec.basis { .Value => noise_val2(n.seed, qx, qy), .Perlin => noise_perlin2(n.seed, qx, qy), .Simplex => noise_simplex2(n, qx, qy) }
         let (fv, fd) = noise_fold(spec.kind, s.value)
         let gs = amp * freq * fd
-        sv += amp * fv; gx += s.gradient.x * gs; gy += s.gradient.y * gs
+        sv += amp * fv
+        gx += octave_derivative(qx, s.gradient.x) * gs
+        gy += octave_derivative(qy, s.gradient.y) * gs
         weight += amp; freq *= lac; amp *= gain
         if amp == 0.0 { break }
     }
@@ -83,7 +92,10 @@ pub fn Noise.fractal3(n: Noise, x: f32, y: f32, z: f32, spec: Fractal) -> Sample
         let s = match spec.basis { .Value => noise_val3(n.seed, qx, qy, qz), .Perlin => noise_perlin3(n.seed, qx, qy, qz), .Simplex => noise_simplex3(n, qx, qy, qz) }
         let (fv, fd) = noise_fold(spec.kind, s.value)
         let gs = amp * freq * fd
-        sv += amp * fv; gx += s.gradient.x * gs; gy += s.gradient.y * gs; gz += s.gradient.z * gs
+        sv += amp * fv
+        gx += octave_derivative(qx, s.gradient.x) * gs
+        gy += octave_derivative(qy, s.gradient.y) * gs
+        gz += octave_derivative(qz, s.gradient.z) * gs
         weight += amp; freq *= lac; amp *= gain
         if amp == 0.0 { break }
     }
@@ -106,7 +118,10 @@ pub fn Noise.fractal4(n: Noise, x: f32, y: f32, z: f32, w: f32, spec: Fractal) -
         let (fv, fd) = noise_fold(spec.kind, s.value)
         let gs = amp * freq * fd
         sv += amp * fv
-        gx += s.gradient.x * gs; gy += s.gradient.y * gs; gz += s.gradient.z * gs; gw += s.gradient.w * gs
+        gx += octave_derivative(qx, s.gradient.x) * gs
+        gy += octave_derivative(qy, s.gradient.y) * gs
+        gz += octave_derivative(qz, s.gradient.z) * gs
+        gw += octave_derivative(qw, s.gradient.w) * gs
         weight += amp; freq *= lac; amp *= gain
         if amp == 0.0 { break }
     }
