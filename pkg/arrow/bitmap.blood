@@ -147,6 +147,21 @@ pub fn copy_bit_slice(src: [u8], src_bit_off: u64, bit_len: u64) -> std.bytes.By
 
     let out: std.bytes.Bytes = std.bytes.Bytes.zeroed(out_bytes)
     let dst: [u8] = out.slice_mut(0u64, out_bytes)
+    shifted_bits_into(src, start_byte, bit_shift, mut dst, false)
+    let rem: u64 = bit_len & 7u64
+    if rem != 0u64 {
+        let mask: u8 = ((1u32 << rem.to_u32()) - 1u32).to_u8()
+        dst[out_bytes - 1u64] = dst[out_bytes - 1u64] & mask
+    }
+    out
+}
+
+// Write the shifted bytes directly into a fresh buffer or intersect them with
+// an already compacted slice. The caller owns the final padding mask.
+@inline(always)
+@overflow(wrap)
+priv fn shifted_bits_into(src: [u8], start_byte: u64, bit_shift: u64, mut dst: [u8], intersect: bool) {
+    let out_bytes = dst.len()
     let rshift: u64 = bit_shift
     let lshift: u64 = 64u64 - rshift
     let src_len: u64 = src.len()
@@ -157,7 +172,8 @@ pub fn copy_bit_slice(src: [u8], src_bit_off: u64, bit_len: u64) -> std.bytes.By
         let lo: u64 = std.bytes.load_u64_le(src, start_byte + i)
         let hi_b: u64 = src[start_byte + i + 8u64].to_u64()
         let merged: u64 = (lo >> rshift) | (hi_b << lshift)
-        std.bytes.store_u64_le_slice(mut dst, i, merged)
+        let value = if intersect { merged & std.bytes.load_u64_le(dst, i) } else { merged }
+        std.bytes.store_u64_le_slice(mut dst, i, value)
         i += 8u64
     }
 
@@ -170,16 +186,9 @@ pub fn copy_bit_slice(src: [u8], src_bit_off: u64, bit_len: u64) -> std.bytes.By
         } else {
             0u8
         }
-        dst[i] = b0 | b1
+        dst[i] = if intersect { dst[i] & (b0 | b1) } else { b0 | b1 }
         i += 1u64
     }
-
-    let rem: u64 = bit_len & 7u64
-    if rem != 0u64 {
-        let mask: u8 = ((1u32 << rem.to_u32()) - 1u32).to_u8()
-        dst[out_bytes - 1u64] = dst[out_bytes - 1u64] & mask
-    }
-    out
 }
 
 /// Owned Arrow validity bitmap with bit-level offset and cached null count.
@@ -402,12 +411,37 @@ pub fn NullBuffer.and(a: NullBuffer, b: NullBuffer) -> NullBuffer fails { Error 
     if !b.has_bitmap || b.null_count == 0u64 {
         return a.slice(0u64, n)?
     }
-    let ab: std.bytes.Bytes = copy_bit_slice(a.buf.as_bytes(), a.bit_offset, n)
-    let bb: std.bytes.Bytes = copy_bit_slice(b.buf.as_bytes(), b.bit_offset, n)
-    let nb: u64 = bit_ceil_bytes(n)
-    let dst: [u8] = ab.slice_mut(0u64, nb)
-    let rhs: [u8] = bb.view_of()
-    and_bitmaps_in_place(rhs, nb, mut dst)
+    let nb = bit_ceil_bytes(n)
+    if (a.bit_offset & 7u64) == 0u64 && (b.bit_offset & 7u64) == 0u64 {
+        let left = a.bit_offset >> 3u64
+        let right = b.bit_offset >> 3u64
+        let out = std.bytes.Bytes.zeroed(nb)
+        let dst = out.slice_mut(0u64, nb)
+        and_bitmaps_into(a.buf.as_bytes()[left..left + nb], b.buf.as_bytes()[right..right + nb], nb, mut dst)
+        let rem = n & 7u64
+        if rem != 0u64 {
+            dst[nb - 1u64] = dst[nb - 1u64] & ((1u32 << rem.to_u32()) - 1u32).to_u8()
+        }
+        return NullBuffer.from_buffer(Buffer.from_bytes(move out), 0u64, n)?
+    }
+    // Compact one operand for the result, borrowing the other when byte-aligned.
+    // The compacted operand already has zero padding in its final byte.
+    let swap = (b.bit_offset & 7u64) != 0u64 && (a.bit_offset & 7u64) == 0u64
+    let ab = if swap {
+        copy_bit_slice(b.buf.as_bytes(), b.bit_offset, n)
+    } else {
+        copy_bit_slice(a.buf.as_bytes(), a.bit_offset, n)
+    }
+    let dst = ab.slice_mut(0u64, nb)
+    if swap {
+        let start = a.bit_offset >> 3u64
+        and_bitmaps_in_place(a.buf.as_bytes()[start..start + nb], nb, mut dst)
+    } else if (b.bit_offset & 7u64) == 0u64 {
+        let start = b.bit_offset >> 3u64
+        and_bitmaps_in_place(b.buf.as_bytes()[start..start + nb], nb, mut dst)
+    } else {
+        shifted_bits_into(b.buf.as_bytes(), b.bit_offset >> 3u64, b.bit_offset & 7u64, mut dst, true)
+    }
     let valid: u64 = count_set_bits(ab.view_of(), 0u64, n)
     let nc: u64 = n - valid
     if nc == 0u64 {

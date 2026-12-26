@@ -4534,3 +4534,29 @@ test "seeded checked arithmetic and align_up match exact boundary models" (seed:
         assert_u64_result((try budget_align_up(n, align)), ref_align_up(n, align))
     }
 }
+
+test "validity AND matches scalar bits across alignment and SIMD tails" {
+    let raw = std.bytes.Bytes.with_capacity(80u64)
+    for i in 0u64..80u64 { raw.push_byte(((i * 71u64 + 173u64) % 256u64).to_u8()) }
+    let lengths: [u64; 12] = [0, 1, 7, 8, 9, 63, 64, 65, 255, 256, 257, 513]
+    for n in lengths {
+        for x in 8u64..16u64 {
+            for y in 24u64..32u64 {
+                let a = NullBuffer.from_buffer(Buffer.from_slice(raw.view_of()[0u64..bit_ceil_bytes(x + n)]), x, n)?
+                let b = NullBuffer.from_buffer(Buffer.from_slice(raw.view_of()[0u64..bit_ceil_bytes(y + n)]), y, n)?
+                let c = a.and(b)?
+                let count = 0u64
+                for i in 0u64..n {
+                    let expected = a.is_valid(i) && b.is_valid(i)
+                    assert c.is_valid(i) == expected
+                    if !expected { count += 1u64 }
+                }
+                assert c.null_count() == count
+                if a.null_count() > 0u64 && b.null_count() > 0u64 {
+                    assert c.bit_offset() == 0u64
+                    for i in n..(bit_ceil_bytes(n) * 8u64) { assert !get_bit(c.raw_bytes(), i) }
+                }
+            }
+        }
+    }
+}
