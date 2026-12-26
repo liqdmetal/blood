@@ -331,8 +331,37 @@ pub fn Roaring64.union(a: Roaring64, b: Roaring64) -> Roaring64 {
     a.merge(b, .Or)
 }
 
+// Probe the larger key array when scanning it would dominate the merge.
+priv fn intersect_sparse64(small: Roaring64, large: Roaring64) -> Roaring64 {
+    let keys = large.highs.view_of()
+    let out = Roaring64.new()
+    let j = 0u64
+    for i in 0u64..small.highs.len() {
+        let h = small.highs[i]
+        if j < keys.len && keys[j] < h { j += lower_bound_u32(keys[j..keys.len], h) }
+        if j == keys.len { break }
+        if keys[j] == h {
+            let bucket = small.buckets[i].intersection(large.buckets[j])
+            j += 1u64
+            if !bucket.is_empty() {
+                out.highs.push(h)
+                out.buckets.push(move bucket)
+            }
+        }
+    }
+    out
+}
+
 /// Returns `a ∩ b`.
 pub fn Roaring64.intersection(a: Roaring64, b: Roaring64) -> Roaring64 {
+    let an = a.highs.len()
+    let bn = b.highs.len()
+    if an == 0u64 || bn == 0u64 { return Roaring64.new() }
+    if a.highs[an - 1u64] < b.highs[0u64] || b.highs[bn - 1u64] < a.highs[0u64] {
+        return Roaring64.new()
+    }
+    if an * 16u64 < bn { return intersect_sparse64(a, b) }
+    if bn * 16u64 < an { return intersect_sparse64(b, a) }
     a.merge(b, .And)
 }
 
