@@ -1,0 +1,12 @@
+namespace motion
+
+test "critical and underdamped springs preserve small initial velocities at large offsets" {
+    for bounce in [0.0f32, 0.5f32] {
+        let spring = Spring { duration: 0.5, bounce }
+        for v in [0.125f32, -0.125f32] {
+            let seg = segment(spring, 1000000.0, v, 0.0)
+            let p = pose(seg, 1.0e-12)
+            assert (p.v - v).abs() < 0.001
+        }
+    }
+}
