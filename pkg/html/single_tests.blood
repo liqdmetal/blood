@@ -1,0 +1,16 @@
+namespace html
+
+test "single HTML delimiters escape to static strings without allocating" {
+    for (raw, expected) in [("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("\"", "&quot;"), ("'", "&#39;")] {
+        let before = std.perf.heap_allocs()
+        let text = escape_text(raw)
+        let attr = escape_attr(raw)
+        let used = std.perf.heap_allocs() - before
+        assert text == expected
+        assert attr == expected
+        assert used == 0
+    }
+    assert escape_text("a") == "a"
+    assert escape_text("") == ""
+    assert escape_attr("&x") == "&amp;x"
+}
