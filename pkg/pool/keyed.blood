@@ -466,7 +466,9 @@ pub fn KeyedPool.evict_expired<K: Eq + Hash, T: ?Discard>(
 pub fn KeyedPool.close<K, T: ?Discard>(mut p: KeyedPool<K, T>) -> Vec<T> {
     p.closed = true
     let out: Vec<T> = take_vec<T>(mut p.retired)
+    out.reserve(p.total_idle)
     let active: u64 = p.index.len()
+    // Closed pools reject every acquire, so these slots never need recycling.
     for k in 0..active {
         let i: u64 = p.index.values_view()[k]
         drain_entries<T>(take_vec<IdleEntry<T>>(mut p.slots[i].idle), mut out)
@@ -474,7 +476,6 @@ pub fn KeyedPool.close<K, T: ?Discard>(mut p: KeyedPool<K, T>) -> Vec<T> {
         p.slots[i].in_use = 0
         p.slots[i].min_returned_ns = std.u64.MAX
         p.slots[i].gen = bump_gen(mut p.next_gen)
-        p.free_list.push(i)
     }
     p.index.clear()
     p.total_idle = 0
@@ -486,8 +487,9 @@ pub fn KeyedPool.close<K, T: ?Discard>(mut p: KeyedPool<K, T>) -> Vec<T> {
 /// instances can be destroyed cleanly once every lease has been returned. Traps if `p.total_in_use > 0`.
 pub fn KeyedPool.into_idle<K, T: ?Discard>(move p: KeyedPool<K, T>) -> Vec<T> {
     check_no_live_leases(p.total_in_use)
-    let KeyedPool { slots, retired, .. } = move p
+    let KeyedPool { slots, retired, total_idle, .. } = move p
     let out: Vec<T> = move retired
+    out.reserve(total_idle)
     for slot in move slots {
         let KeySlot { idle, .. } = move slot
         drain_entries<T>(move idle, mut out)

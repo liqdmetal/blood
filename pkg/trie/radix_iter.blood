@@ -688,16 +688,16 @@ priv fn extremum_entry(slabs: Slabs, root: u32, side: Extremum) -> Option<(Vec<u
     .None
 }
 
-priv fn collect_keys(slabs: Slabs, prefix: [u8], start: u32, matched: u64) -> Vec<Vec<u8>> {
-    let out: Vec<Vec<u8>> = Vec.new()
+priv fn collect_keys(slabs: Slabs, prefix: [u8], start: u32, matched: u64, capacity: u64) -> Vec<Vec<u8>> {
+    let out: Vec<Vec<u8>> = Vec.with_capacity(capacity)
     walk_subtree(slabs, prefix, start, matched) { key, _ => out.push(std.slice.to_vec(key)) }
     out
 }
 
 priv fn collect_key_value_ids(
-    slabs: Slabs, prefix: [u8], start: u32, matched: u64,
+    slabs: Slabs, prefix: [u8], start: u32, matched: u64, capacity: u64,
 ) -> Vec<(Vec<u8>, u32)> {
-    let out: Vec<(Vec<u8>, u32)> = Vec.new()
+    let out: Vec<(Vec<u8>, u32)> = Vec.with_capacity(capacity)
     walk_subtree(slabs, prefix, start, matched) { key, value_id =>
         out.push((std.slice.to_vec(key), value_id))
     }
@@ -757,7 +757,8 @@ pub fn RadixMap.count_prefix<V>(m: RadixMap<V>, prefix: [u8]) -> u64 {
 pub fn RadixMap.keys_with_prefix<V>(m: RadixMap<V>, prefix: [u8]) -> Vec<Vec<u8>> {
     let (start, matched) = m.seek_prefix(prefix)
     if start == NO_NODE { return Vec.new() }
-    collect_keys(m.slabs(), prefix, start, matched.to_u64())
+    let capacity = if start == m.root { m.len() } else { 0 }
+    collect_keys(m.slabs(), prefix, start, matched.to_u64(), capacity)
 }
 
 /// Collects owned copies of all `(key, value)` pairs starting with `prefix` in lexicographic
@@ -769,7 +770,8 @@ pub fn RadixMap.entries_with_prefix_cloned<V: std.Clone>(m: RadixMap<V>, prefix:
     // Collect borrow-free `(key, value_id)` pairs inside the callback, then clone `V` outside it
     // so any borrow held by an open generic `V` stays attached to the returned entries without
     // escaping from a callback parameter or sibling capture into a captured `Vec`.
-    let matched = collect_key_value_ids(m.slabs(), prefix, start, matched_len.to_u64())
+    let capacity = if start == m.root { m.len() } else { 0 }
+    let matched = collect_key_value_ids(m.slabs(), prefix, start, matched_len.to_u64(), capacity)
     let out: Vec<(Vec<u8>, V)> = Vec.with_capacity(matched.len())
     for (key, value_id) in move matched {
         out.push((move key, m.values[value_id.to_u64()].clone()))

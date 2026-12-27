@@ -1,0 +1,61 @@
+namespace pool
+
+priv fn batch_pool() -> Pool<u64> {
+    let p = must_pool<u64>(Config { max_size: 128, idle_ttl_ns: 10 })
+    let tickets: Vec<LeaseTicket> = Vec.with_capacity(128)
+    for _ in 0..128 { tickets.push(must_create_u64(mut p, 0)) }
+    let id: u64 = 0
+    for ticket in move tickets {
+        assert p.release(move ticket, id, 1).is_none()
+        id += 1
+    }
+    move p
+}
+
+test "closing a full pool allocates the result once" {
+    let p = batch_pool()
+    let start = std.perf.heap_allocs()
+    let values = p.close()
+    let used = std.perf.heap_allocs() - start
+    assert values.len() == 128
+    for i in 0..128 { assert values[i] == i }
+    assert used <= 1
+}
+
+test "bulk expiration allocates the result once" {
+    let p = batch_pool()
+    let start = std.perf.heap_allocs()
+    let values = p.evict_expired(11)
+    let used = std.perf.heap_allocs() - start
+    assert values.len() == 128
+    assert p.stats().evicted_idle == 128
+    assert used <= 1
+}
+
+priv fn keyed_batch() -> KeyedPool<u64, u64> {
+    let p = must_kpool<u64, u64>(Config { max_size: 128 }, 1)
+    for i in 0..128 {
+        let ticket = must_kcreate<u64>(mut p, i, 0)
+        assert p.release(move ticket, i, 1).is_none()
+    }
+    move p
+}
+
+test "keyed drains reserve for all active buckets together" {
+    let p = keyed_batch()
+    let start = std.perf.heap_allocs()
+    let values = p.close()
+    let used = std.perf.heap_allocs() - start
+    assert values.len() == 128
+    assert used <= 1
+    assert p.close().is_empty()
+}
+
+test "consuming a keyed pool allocates the result once" {
+    let p = keyed_batch()
+    let start = std.perf.heap_allocs()
+    let values = KeyedPool.into_idle(move p)
+    let used = std.perf.heap_allocs() - start
+    assert values.len() == 128
+    assert used <= 1
+}
