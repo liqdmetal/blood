@@ -1,0 +1,23 @@
+namespace trie
+
+test "collecting a shared root prefix allocates only keys and the result buffers" {
+    let map: RadixMap<u64> = RadixMap.new()
+    for i in 0..128 { map.insert([42u8, i.to_u8()], i) }
+    let start = std.perf.heap_allocs()
+    let keys = map.keys_with_prefix(b"*")
+    let used = std.perf.heap_allocs() - start
+    assert keys.len() == 128
+    for i in 0..128 { assert keys[i][1] == i.to_u8() }
+    assert used <= 129
+}
+
+test "collecting every cloned entry allocates only keys and the two result buffers" {
+    let map: RadixMap<u64> = RadixMap.new()
+    for i in 0..128 { map.insert([42u8, i.to_u8()], i) }
+    let before = std.perf.heap_allocs()
+    let entries = map.entries_with_prefix_cloned(b"")
+    let cost = std.perf.heap_allocs() - before
+    assert entries.len() == 128
+    for i in 0..128 { assert entries[i].1 == i }
+    assert cost <= 130
+}
