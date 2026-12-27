@@ -1,0 +1,15 @@
+namespace xml
+
+test "standalone predefined references decode without heap allocation" {
+    for (raw, want) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&apos;", "'")] {
+        let before = std.perf.heap_allocs()
+        let got = decode(raw)
+        let used = std.perf.heap_allocs() - before
+        assert got == want
+        assert used == 0
+    }
+    assert decode(b"&amp") == "&amp"
+    assert decode(b"&amp;x") == "&x"
+    assert decode(b"&bad;") == "&bad;"
+    assert decode(b"&#65;") == "A"
+}
