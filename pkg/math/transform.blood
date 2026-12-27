@@ -130,7 +130,15 @@ pub fn Transform.try_inverse(t: Transform) -> Option<Transform> {
         .Some(m) => m
         .None => return .None
     }
-    let inv_tr = inv_m.mul_vec3(t.translation).neg()
+    // Products can exceed f32 range even when the inverse translation is finite.
+    let x = t.translation.x.to_f64()
+    let y = t.translation.y.to_f64()
+    let z = t.translation.z.to_f64()
+    let inv_tr = Vec3 {
+        x: -(inv_m.x_axis.x.to_f64() * x + inv_m.y_axis.x.to_f64() * y + inv_m.z_axis.x.to_f64() * z).to_f32()
+        y: -(inv_m.x_axis.y.to_f64() * x + inv_m.y_axis.y.to_f64() * y + inv_m.z_axis.y.to_f64() * z).to_f32()
+        z: -(inv_m.x_axis.z.to_f64() * x + inv_m.y_axis.z.to_f64() * y + inv_m.z_axis.z.to_f64() * z).to_f32()
+    }
     if !inv_tr.is_finite() { return .None }
     .Some(Transform.from_mat3_translation(inv_m, inv_tr))
 }

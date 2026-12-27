@@ -1,0 +1,12 @@
+namespace math
+
+test "inverse translation cancels large products before narrowing" {
+    let big: f32 = 2.0e38
+    let t = Transform.from_cols(Vec3.new(0.5, 0.0, 0.0), Vec3.new(1.0, 1.0, 0.0), Vec3.Z, Vec3.new(big, big, 3.0))
+    let inv = t.try_inverse() ?? Transform.IDENTITY
+    assert inv.translation == Vec3.new(0.0, -big, -3.0)
+    assert inv.x_axis == Vec3.new(2.0, 0.0, 0.0)
+    assert t.transform_point3(inv.translation) == Vec3.ZERO
+    let overflow = Transform.from_cols(t.x_axis, t.y_axis, t.z_axis, Vec3.new(big, 0.0, 0.0))
+    assert overflow.try_inverse() is .None
+}
