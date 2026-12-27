@@ -137,6 +137,20 @@ pub fn decode(src: [u8]) -> str {
     if first == n {
         return std.text.from_utf8_lossy(src)
     }
+    // A caller validating one reference at a time can reuse a static string.
+    if first == 0 && n >= 4 && n <= 6 && src[n - 1] == ';' && src[1] != '#' {
+        let (cp, next) = decode_entity_at(src, 0, n)
+        if next == n {
+            match cp {
+                38 => return "&"
+                60 => return "<"
+                62 => return ">"
+                34 => return "\""
+                39 => return "'"
+                _ => ()
+            }
+        }
+    }
     let out = std.bytes.Bytes.with_capacity(n)
     decode_into_with_amp(src, first, mut out)
     std.bytes.Bytes.into_str_lossy(move out)
