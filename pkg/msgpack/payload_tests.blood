@@ -1,0 +1,38 @@
+namespace msgpack
+
+test "binary, long string and extension values allocate once and reuse exact capacity" {
+    for n in [16u64, 31u64, 32u64, 62u64, 63u64, 255u64, 256u64, 65535u64, 65536u64] {
+        let data: Vec<u8> = Vec.filled(n, 97u8)
+        for kind in 0..3 {
+            let expected = Writer.new()
+            if kind == 0 { expected.write_bin_header(n.to_u32()) }
+            else if kind == 1 { expected.write_str_header(n.to_u32()) }
+            else { expected.write_ext_header(7, n.to_u32()) }
+            expected.write_raw_bytes(data.view_of())
+            for cap in [0u64, expected.len()] {
+                let w = if cap == 0 { Writer.new() } else { Writer.with_capacity(cap) }
+                let start = std.perf.heap_allocs()
+                if kind == 0 { w.write_bin(data.view_of())? }
+                else if kind == 1 { w.write_str_bytes(data.view_of())? }
+                else { w.write_ext(7, data.view_of())? }
+                let used = std.perf.heap_allocs() - start
+                assert std.bytes.eq(w.view_of(), expected.view_of())
+                if cap == 0 { assert used <= 1 } else { assert used == 0 }
+            }
+        }
+    }
+}
+
+test "appending a large binary value to a full writer grows once" {
+    let data: Vec<u8> = Vec.filled(65536, 42u8)
+    let w = Writer.with_capacity(64)
+    w.write_raw_bytes(data.view_of()[0..64])
+    let start = std.perf.heap_allocs()
+    w.write_bin(data.view_of())?
+    let used = std.perf.heap_allocs() - start
+    assert w.len() == 64 + 5 + 65536
+    assert std.bytes.eq(w.view_of()[0..64], data.view_of()[0..64])
+    assert std.bytes.eq(w.view_of()[64..69], [0xc6u8, 0, 1, 0, 0])
+    assert std.bytes.eq(w.view_of()[69..w.len()], data.view_of())
+    assert used <= 1
+}
