@@ -129,25 +129,35 @@ priv fn bezier_rate(t: f64, p1: f64, p2: f64) -> f64 {
 /// to bisection where the curve is too flat for it. `x` rises with `t` because `x1` and `x2`
 /// are in `[0, 1]`.
 priv fn bezier_solve(u: f64, x1: f64, x2: f64) -> f64 {
+    if !(u > 0.0) { return 0.0 }
+    if u >= 1.0 { return 1.0 }
     let t = u
     for _ in 0..8 {
         let coord = bezier_coord(t, x1, x2)
-        if t >= 0.0 && t <= 1.0 && coord == u { return t }
+        if coord == u { return t }
         let rate = bezier_rate(t, x1, x2)
         if rate.abs() < 1.0e-6 { break }
         let step = (coord - u) / rate
         t = t - step
-        if t >= 0.0 && t <= 1.0 && step.abs() < t * 1.0e-10 { return t }
+        if !(t >= 0.0 && t <= 1.0) { break }
+        let gap = if t < 1.0 - t { t } else { 1.0 - t }
+        if step.abs() <= 1.0e-12 * gap { return t }
     }
-    let lo: f64 = 0.0
-    let hi: f64 = 1.0
-    // A small f32 input can need more than 52 halvings near a flat handle.
-    loop {
-        let mid = 0.5 * (lo + hi)
-        if mid == lo || mid == hi { return mid }
+    let lo: u64 = 0
+    let hi: u64 = 1.0f64.to_bits()
+    while hi - lo > 1 {
+        let mid_bits = lo + ((hi - lo) >> 1)
+        let mid = std.f64.from_bits(mid_bits)
         let coord = bezier_coord(mid, x1, x2)
         if coord == u { return mid }
-        if coord < u { lo = mid } else { hi = mid }
+        if coord < u { lo = mid_bits } else { hi = mid_bits }
+    }
+    let lo_t = std.f64.from_bits(lo)
+    let hi_t = std.f64.from_bits(hi)
+    if (bezier_coord(lo_t, x1, x2) - u).abs() <= (bezier_coord(hi_t, x1, x2) - u).abs() {
+        lo_t
+    } else {
+        hi_t
     }
 }
 

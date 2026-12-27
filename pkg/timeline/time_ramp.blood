@@ -135,17 +135,11 @@ pub fn TimeRamp.first_crossing(clock: TimeRamp, source: f64) -> Option<f64> {
             if source < a.source || source > b.source { continue }
         } else if source > a.source || source < b.source { continue }
         // compile() established monotonicity inside this very segment.
-        let lo = a.output
-        let hi = b.output
-        // A fixed iteration count loses early ticks on long segments. Stop
-        // at a hit or when no representable output remains inside the bracket.
-        loop {
-            let mid = lo + 0.5 * (hi - lo)
-            if mid == lo || mid == hi { return .Some(hi) }
-            let value = segment_time(a, b, mid)
-            if value == source { return .Some(mid) }
-            if (value < source) == rising { lo = mid } else { hi = mid }
-        }
+        let t = bisect_first_f64(a.output, b.output, { mid =>
+            let v = segment_time(a, b, mid)
+            if rising { v < source } else { v > source }
+        })
+        return .Some(t)
     }
     .None
 }

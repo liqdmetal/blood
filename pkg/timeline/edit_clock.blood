@@ -202,14 +202,5 @@ pub fn EditClock.when(c: EditClock, source: u64) -> f64 {
     let r = c.runs[lo]
     if source == r.to { return r.end }
     let target = (source - r.from).to_f64()
-    let a = r.start
-    let b = r.end
-    // Resolve early frames even when the run spans more than 2^44 ticks.
-    loop {
-        let f = a + (b - a) * 0.5
-        if f == a || f == b { return b }
-        let offset = run_offset(r, f)
-        if offset == target { return f }
-        if offset < target { a = f } else { b = f }
-    }
+    bisect_first_f64(r.start, r.end, { f => run_offset(r, f) < target })
 }

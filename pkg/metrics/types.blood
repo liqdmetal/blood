@@ -346,11 +346,6 @@ pub fn exponential_buckets(start: f64, factor: f64, count: u64) -> Vec<f64> fail
     out
 }
 
-priv fn range_bound(min: f64, ln_min: f64, ln_ratio: f64, fraction: f64, close: bool) -> f64 {
-    let offset = ln_ratio * fraction
-    if close { min + min * std.f64.expm1(offset) } else { (ln_min + offset).exp() }
-}
-
 /// Creates `count` exponentially spaced bucket bounds spanning `[min, max]` (`min > 0`).
 /// When `count == 1`, returns `[min]` (requiring `max >= min`); when `count > 1`, requires
 /// `max > min` and ensures `out[0] == min` and `out[count - 1] == max`.
@@ -377,19 +372,27 @@ pub fn exponential_buckets_range(min: f64, max: f64, count: u64) -> Vec<f64> fai
         out.push(max)
         return out
     }
-    // Nearby bounds can have identical logarithms. Interpolate their relative
-    // difference instead, retaining log-space for wide ranges where max / min overflows.
-    let span = max - min
-    let close = span <= min
-    let ln_min = if close { 0.0f64 } else { min.ln() }
-    let ln_ratio = if close { std.f64.log1p(span / min) } else { max.ln() - ln_min }
+    if max.to_bits() - min.to_bits() < count - 1u64 {
+        fail Error.InvalidBuckets
+    }
+    // Use log1p/expm1 when `max <= 2 * min` (exact and overflow-free by Sterbenz's lemma) so
+    // close endpoints do not collapse when their logs round together. Keep plain log-space for
+    // wider ranges (e.g. 1e-200..1e200) so `max / min` never overflows.
+    let close: bool = max - min <= min
+    let ln_min: f64 = if close { 0.0 } else { min.ln() }
+    let ln_ratio: f64 = if close { ((max - min) / min).log1p() } else { max.ln() - ln_min }
     if !ln_ratio.is_finite() || !(ln_ratio > 0.0) {
         fail Error.InvalidBuckets
     }
     let steps: f64 = (count - 1u64).to_f64()
     let prev: f64 = min
     for i in 1u64..(count - 1u64) {
-        let v: f64 = range_bound(min, ln_min, ln_ratio, i.to_f64() / steps, close)
+        let t: f64 = i.to_f64() / steps
+        let v: f64 = if close {
+            std.f64.fma(min, (ln_ratio * t).expm1(), min)
+        } else {
+            (ln_min + ln_ratio * t).exp()
+        }
         if !v.is_finite() || !(v > prev) {
             fail Error.InvalidBuckets
         }
@@ -401,7 +404,13 @@ pub fn exponential_buckets_range(min: f64, max: f64, count: u64) -> Vec<f64> fai
     let out: Vec<f64> = Vec.with_capacity(count)
     out.push(min)
     for i in 1u64..(count - 1u64) {
-        out.push(range_bound(min, ln_min, ln_ratio, i.to_f64() / steps, close))
+        let t: f64 = i.to_f64() / steps
+        let v: f64 = if close {
+            std.f64.fma(min, (ln_ratio * t).expm1(), min)
+        } else {
+            (ln_min + ln_ratio * t).exp()
+        }
+        out.push(v)
     }
     out.push(max)
     out
