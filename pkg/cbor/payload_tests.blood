@@ -1,0 +1,36 @@
+namespace cbor
+
+test "definite byte and text strings allocate once and reuse exact capacity" {
+    for n in [23u64, 24u64, 63u64, 255u64, 256u64, 65535u64, 65536u64] {
+        let data: Vec<u8> = Vec.filled(n, 97u8)
+        let head: u64 = if n < 24 { 1 } else if n <= 255 { 2 } else if n <= 65535 { 3 } else { 5 }
+        let e = Encoder.new()
+        let before = std.perf.heap_allocs()
+        e.bytes(data.view_of())
+        let used = std.perf.heap_allocs() - before
+        assert e.len() == n + head
+        assert std.bytes.eq(e.view_of()[head..e.len()], data.view_of())
+        assert used <= 1
+        let text = Encoder.with_capacity(n + head)
+        let start = std.perf.heap_allocs()
+        text.text_bytes(data.view_of())?
+        assert std.perf.heap_allocs() == start
+        assert text.len() == e.len()
+        assert text.view_of()[0] == e.view_of()[0] + 32u8
+        assert std.bytes.eq(text.view_of()[1..text.len()], e.view_of()[1..e.len()])
+    }
+}
+
+test "appending large text to a full encoder grows once" {
+    let data: Vec<u8> = Vec.filled(65536, 97u8)
+    let e = Encoder.with_capacity(64)
+    e.raw(data.view_of()[0..64])
+    let start = std.perf.heap_allocs()
+    e.text_bytes(data.view_of())?
+    let used = std.perf.heap_allocs() - start
+    assert e.len() == 64 + 5 + 65536
+    assert std.bytes.eq(e.view_of()[0..64], data.view_of()[0..64])
+    assert std.bytes.eq(e.view_of()[64..69], [0x7au8, 0, 1, 0, 0])
+    assert std.bytes.eq(e.view_of()[69..e.len()], data.view_of())
+    assert used <= 1
+}
